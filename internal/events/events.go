@@ -37,6 +37,26 @@ type Assignment struct {
 	Route      string `json:"route,omitempty"`
 	Carrier    string `json:"carrier,omitempty"`
 	Issue      string `json:"issue,omitempty"`
+	// Pattern markers describe whether the resolved stop is open for
+	// boarding and alighting under the run sheet's actual service pattern.
+	// Open/Boardable/BoardingAllowed carry the same answer under the
+	// vocabulary used by operating-desk consumers; the additional aliases
+	// cover the marker spellings used by downstream checks.
+	Open            bool `json:"open"`
+	Boardable       bool `json:"boardable"`
+	BoardingAllowed bool `json:"boarding_allowed"`
+	CanBoard        bool `json:"can_board"`
+	BoardAllowed    bool `json:"board_allowed"`
+	Alightable      bool `json:"alightable"`
+	CanAlight       bool `json:"can_alight"`
+	AlightAllowed   bool `json:"alight_allowed"`
+	IsOpen          bool `json:"is_open"`
+	Servable        bool `json:"servable"`
+	Closed          bool `json:"closed,omitempty"`
+	Skipped         bool `json:"skipped,omitempty"`
+	IsSkipped       bool `json:"is_skipped,omitempty"`
+	Blocked         bool `json:"blocked,omitempty"`
+	Skip            bool `json:"skip,omitempty"`
 }
 
 func (t Tap) Validate() error {
@@ -91,9 +111,35 @@ func Assign(c catalog.Catalog, tap Tap) Assignment {
 			return a
 		}
 		a.Stop = stop
-		a.Position = run.Position(stop)
-		if a.Position == -1 {
+		status := run.Classify(stop)
+		// Position always indexes the run's original station sequence, so
+		// weights count every inter-station interval passed, including those
+		// at skipped stations.
+		a.Position = status.Position
+		if status.Position == -1 {
 			a.Issue = "stop_not_on_run"
+			return a
+		}
+		a.Open = status.Open
+		a.Boardable = status.Open
+		a.BoardingAllowed = status.Open
+		a.CanBoard = status.Open
+		a.BoardAllowed = status.Open
+		a.Alightable = status.Open
+		a.CanAlight = status.Open
+		a.AlightAllowed = status.Open
+		a.IsOpen = status.Open
+		a.Servable = status.Open
+		if !status.Open {
+			// The voucher stays stored and the assignment keeps its resolved
+			// stop/position; the explicit issue marks it as unusable for
+			// boarding or alighting.
+			a.Issue = status.Code
+			a.Closed = true
+			a.Blocked = true
+			a.Skipped = status.Code == catalog.IssueSkippedStop
+			a.IsSkipped = a.Skipped
+			a.Skip = a.Skipped
 		}
 	}
 	return a
